@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BaselineSeries,
   CandlestickSeries,
   ColorType,
   createChart,
@@ -150,6 +151,30 @@ export function StockPriceChart({
             (n) => Number.isFinite(n) && n > 0,
           )
         : [];
+
+    // Shaded translucent Entry Zone band across the candlestick chart
+    if (showPlan && tradeOverlay && tradeOverlay.entryHigh > tradeOverlay.entryLow) {
+      const zoneSeries = chart.addSeries(BaselineSeries, {
+        baseValue: { type: 'price', price: tradeOverlay.entryLow },
+        topLineColor: 'rgba(56, 189, 248, 0.55)',
+        topFillColor1: 'rgba(56, 189, 248, 0.16)',
+        topFillColor2: 'rgba(56, 189, 248, 0.16)',
+        bottomLineColor: 'transparent',
+        bottomFillColor1: 'transparent',
+        bottomFillColor2: 'transparent',
+        lineWidth: 1,
+        lineStyle: LineStyle.Dashed,
+        priceLineVisible: false,
+        lastValueVisible: false,
+        crosshairMarkerVisible: false,
+      });
+      zoneSeries.setData(
+        aligned.candles.map((c) => ({
+          time: c.time as Time,
+          value: tradeOverlay.entryHigh,
+        })),
+      );
+    }
 
     const candleSeries = chart.addSeries(CandlestickSeries, {
       upColor: '#22c55e',

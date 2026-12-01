@@ -236,8 +236,10 @@ async def serve_spa(full_path: str):
     if full_path:
         candidate = (dist / full_path).resolve()
         if candidate.is_file() and str(candidate).startswith(str(dist.resolve())):
-            return FileResponse(str(candidate))
+            no_cache = candidate.name in ("index.html", "sw.js", "registerSW.js", "manifest.webmanifest")
+            headers = {"Cache-Control": "no-cache, no-store, must-revalidate"} if no_cache else {}
+            return FileResponse(str(candidate), headers=headers)
     index = dist / "index.html"
     if index.exists():
-        return FileResponse(str(index))
+        return FileResponse(str(index), headers={"Cache-Control": "no-cache, no-store, must-revalidate"})
     raise HTTPException(status_code=404, detail="Frontend index.html not found")
