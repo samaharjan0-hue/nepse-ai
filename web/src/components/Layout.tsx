@@ -15,6 +15,7 @@ import { useHealth } from '../api/hooks';
 import { cn, timeAgo } from '../lib/format';
 import { useTheme } from '../lib/storage';
 import { HeaderSearchBox, SearchPalette } from './SearchPalette';
+import { TradeAlertBell } from './TradeAlertBell';
 
 const NAV_ITEMS = [
   { to: '/', label: 'Dashboard', short: 'Home', icon: LayoutDashboard, end: true },
@@ -182,6 +183,9 @@ export function Layout({ children }: { children: ReactNode }) {
                   </span>
                 )}
               </div>
+
+              {/* Trade Alert Bell & Watchlist Monitor */}
+              <TradeAlertBell />
 
               {/* Theme toggle */}
               <button

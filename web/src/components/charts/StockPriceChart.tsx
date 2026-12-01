@@ -6,11 +6,15 @@ import {
   HistogramSeries,
   LineSeries,
   LineStyle,
+  type AutoscaleInfo,
   type Time,
 } from 'lightweight-charts';
-import type { Candle, StockHistory } from '../../api/types';
-import { cn, compact, fmt } from '../../lib/format';
+import { Bell, BellOff, CheckCircle2, Pencil, RotateCcw, ShieldAlert, Target } from 'lucide-react';
+import type { Action, Candle, StockHistory, TradePlan } from '../../api/types';
+import { cn, compact, fmt, rs } from '../../lib/format';
 import { useTheme } from '../../lib/storage';
+import { statusLabel, type TrackedTradePlan, type TradeStatus } from '../../lib/tradePlans';
+import { TradePlanEditor } from '../TradePlanEditor';
 
 type OverlayKey = 'sma20' | 'sma50' | 'sma200' | 'bb';
 
@@ -21,7 +25,47 @@ const OVERLAY_META: { key: OverlayKey; label: string; color: string }[] = [
   { key: 'bb', label: 'Bollinger', color: '#94a3b8' },
 ];
 
-export function StockPriceChart({ history }: { history: StockHistory }) {
+export interface ChartTradeOverlay {
+  symbol: string;
+  side: 'BUY' | 'SELL';
+  entryLow: number;
+  entryHigh: number;
+  stopLoss: number;
+  target1: number;
+  target2: number;
+  status: TradeStatus;
+  entryFillPrice: number | null;
+  slTrailedToBreakeven?: boolean;
+  isWatched: boolean;
+  alertsEnabled: boolean;
+  isCustom: boolean;
+}
+
+interface StockPriceChartProps {
+  history: StockHistory;
+  tradeOverlay?: ChartTradeOverlay | null;
+  aiPlan?: TradePlan | null;
+  action?: Action;
+  onToggleWatchAlert?: () => void;
+  onMarkEntered?: (price: number) => void;
+  onResetPlan?: () => void;
+}
+
+function pctFrom(ref: number, target: number): string {
+  if (!ref || !Number.isFinite(ref)) return '';
+  const p = ((target - ref) / ref) * 100;
+  return `${p >= 0 ? '+' : ''}${p.toFixed(1)}%`;
+}
+
+export function StockPriceChart({
+  history,
+  tradeOverlay,
+  aiPlan,
+  action,
+  onToggleWatchAlert,
+  onMarkEntered,
+  onResetPlan,
+}: StockPriceChartProps) {
   const { isDark } = useTheme();
   const [overlays, setOverlays] = useState<Record<OverlayKey, boolean>>({
     sma20: true,
@@ -29,6 +73,8 @@ export function StockPriceChart({ history }: { history: StockHistory }) {
     sma200: false,
     bb: false,
   });
+  const [showPlan, setShowPlan] = useState(true);
+  const [editingPlan, setEditingPlan] = useState(false);
   const [showRsi, setShowRsi] = useState(true);
   const [showMacd, setShowMacd] = useState(true);
   const [hovered, setHovered] = useState<Candle | null>(null);
@@ -91,12 +137,19 @@ export function StockPriceChart({ history }: { history: StockHistory }) {
     [isDark],
   );
 
-  // Main candlestick + volume + overlays chart
+  // Main candlestick + volume + overlays + Trade Plan lines
   useEffect(() => {
     const el = mainRef.current;
     if (!el || aligned.candles.length === 0) return;
 
-    const chart = createChart(el, { ...baseChartOpts, width: el.clientWidth, height: 320 });
+    const chart = createChart(el, { ...baseChartOpts, width: el.clientWidth, height: 350 });
+
+    const planPrices =
+      showPlan && tradeOverlay
+        ? [tradeOverlay.entryLow, tradeOverlay.entryHigh, tradeOverlay.stopLoss, tradeOverlay.target1, tradeOverlay.target2].filter(
+            (n) => Number.isFinite(n) && n > 0,
+          )
+        : [];
 
     const candleSeries = chart.addSeries(CandlestickSeries, {
       upColor: '#22c55e',
@@ -104,6 +157,16 @@ export function StockPriceChart({ history }: { history: StockHistory }) {
       borderVisible: false,
       wickUpColor: '#22c55e',
       wickDownColor: '#ef4444',
+      autoscaleInfoProvider: (original: () => AutoscaleInfo | null): AutoscaleInfo | null => {
+        const res = original();
+        if (!res?.priceRange || planPrices.length === 0) return res;
+        const minP = Math.min(res.priceRange.minValue, ...planPrices);
+        const maxP = Math.max(res.priceRange.maxValue, ...planPrices);
+        return {
+          ...res,
+          priceRange: { minValue: minP, maxValue: maxP },
+        };
+      },
     });
     candleSeries.setData(
       aligned.candles.map((c) => ({
@@ -116,6 +179,69 @@ export function StockPriceChart({ history }: { history: StockHistory }) {
     );
     chart.priceScale('right').applyOptions({ scaleMargins: { top: 0.08, bottom: 0.22 } });
 
+    // Trade Plan horizontal lines directly on the candlestick chart
+    if (showPlan && tradeOverlay) {
+      const refEntry = tradeOverlay.entryFillPrice ?? (tradeOverlay.entryLow + tradeOverlay.entryHigh) / 2;
+
+      candleSeries.createPriceLine({
+        price: tradeOverlay.target2,
+        color: '#10b981',
+        lineWidth: 2,
+        lineStyle: LineStyle.Solid,
+        axisLabelVisible: true,
+        title: `Target 2 Profit Exit (${pctFrom(refEntry, tradeOverlay.target2)})`,
+      });
+
+      candleSeries.createPriceLine({
+        price: tradeOverlay.target1,
+        color: '#22c55e',
+        lineWidth: 2,
+        lineStyle: LineStyle.Dashed,
+        axisLabelVisible: true,
+        title: `Target 1 Profit Exit (${pctFrom(refEntry, tradeOverlay.target1)})`,
+      });
+
+      candleSeries.createPriceLine({
+        price: tradeOverlay.entryHigh,
+        color: '#38bdf8',
+        lineWidth: 1,
+        lineStyle: LineStyle.Dashed,
+        axisLabelVisible: true,
+        title: 'Entry Zone High',
+      });
+
+      candleSeries.createPriceLine({
+        price: tradeOverlay.entryLow,
+        color: '#0ea5e9',
+        lineWidth: 1,
+        lineStyle: LineStyle.Dashed,
+        axisLabelVisible: true,
+        title: 'Entry Zone Low',
+      });
+
+      if (tradeOverlay.entryFillPrice != null) {
+        candleSeries.createPriceLine({
+          price: tradeOverlay.entryFillPrice,
+          color: '#818cf8',
+          lineWidth: 2,
+          lineStyle: LineStyle.Dotted,
+          axisLabelVisible: true,
+          title: 'Entered',
+        });
+      }
+
+      candleSeries.createPriceLine({
+        price: tradeOverlay.stopLoss,
+        color: '#ef4444',
+        lineWidth: 2,
+        lineStyle: LineStyle.Solid,
+        axisLabelVisible: true,
+        title: tradeOverlay.slTrailedToBreakeven
+          ? 'Trailing Stop Loss (Breakeven)'
+          : `Stop Loss (${pctFrom(refEntry, tradeOverlay.stopLoss)})`,
+      });
+    }
+
     const volSeries = chart.addSeries(HistogramSeries, {
       priceFormat: { type: 'volume' },
       priceScaleId: 'volume',
@@ -123,7 +249,7 @@ export function StockPriceChart({ history }: { history: StockHistory }) {
       priceLineVisible: false,
     });
     chart.priceScale('volume').applyOptions({
-      scaleMargins: { top: 0.8, bottom: 0 },
+      scaleMargins: { top: 0.82, bottom: 0 },
     });
     volSeries.setData(
       aligned.candles.map((c) => ({
@@ -180,7 +306,7 @@ export function StockPriceChart({ history }: { history: StockHistory }) {
       ro.disconnect();
       chart.remove();
     };
-  }, [aligned, baseChartOpts, candleByTime, overlays]);
+  }, [aligned, baseChartOpts, candleByTime, overlays, showPlan, tradeOverlay]);
 
   // RSI (14) sub-panel
   useEffect(() => {
@@ -273,11 +399,16 @@ export function StockPriceChart({ history }: { history: StockHistory }) {
   }, [aligned, baseChartOpts, showMacd]);
 
   const activeCandle = hovered ?? aligned.candles[aligned.candles.length - 1] ?? null;
+  const lastClose = aligned.candles[aligned.candles.length - 1]?.close ?? 0;
   const latestRsi = [...aligned.rsi14].reverse().find((v) => v != null) ?? null;
   const latestMacd = [...aligned.macd].reverse().find((v) => v != null) ?? null;
   const latestSignal = [...aligned.macdSignal].reverse().find((v) => v != null) ?? null;
 
   const toggleOverlay = (k: OverlayKey) => setOverlays((o) => ({ ...o, [k]: !o[k] }));
+  const refEntry = tradeOverlay
+    ? tradeOverlay.entryFillPrice ?? (tradeOverlay.entryLow + tradeOverlay.entryHigh) / 2
+    : 0;
+  const badge = tradeOverlay ? statusLabel(tradeOverlay.status) : null;
 
   if (aligned.candles.length === 0) {
     return (
@@ -292,6 +423,21 @@ export function StockPriceChart({ history }: { history: StockHistory }) {
       {/* Overlay & sub-panel toggles */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
+          {tradeOverlay && (
+            <button
+              type="button"
+              onClick={() => setShowPlan((v) => !v)}
+              className={cn(
+                'inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-bold transition-all cursor-pointer',
+                showPlan
+                  ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                  : 'border-slate-200/70 bg-transparent text-slate-400 hover:text-slate-600 dark:border-slate-800 dark:text-slate-500',
+              )}
+            >
+              <Target className="h-3 w-3" />
+              Entry / SL / Targets
+            </button>
+          )}
           {OVERLAY_META.map(({ key, label, color }) => {
             const on = overlays[key];
             return (
@@ -340,6 +486,132 @@ export function StockPriceChart({ history }: { history: StockHistory }) {
         </div>
       </div>
 
+      {/* Trade Plan Legend & Watchlist Alert Bar */}
+      {showPlan && tradeOverlay && (
+        <div className="rounded-xl border border-slate-200/80 bg-slate-100/70 p-2.5 dark:border-slate-800/80 dark:bg-slate-900/60 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {badge && (
+                <span className={cn('inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold ring-1', badge.tone)}>
+                  {badge.text}
+                </span>
+              )}
+              {tradeOverlay.isCustom && (
+                <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-500">
+                  Altered Plan
+                </span>
+              )}
+              {tradeOverlay.entryFillPrice != null && (
+                <span className="text-[11px] font-semibold tabular-nums text-indigo-500 dark:text-indigo-400">
+                  Filled @ {rs(tradeOverlay.entryFillPrice)}
+                </span>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              {onToggleWatchAlert && (
+                <button
+                  type="button"
+                  onClick={onToggleWatchAlert}
+                  className={cn(
+                    'inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-bold transition-colors cursor-pointer',
+                    tradeOverlay.isWatched && tradeOverlay.alertsEnabled
+                      ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                      : 'border-slate-300 bg-white text-slate-700 hover:border-sky-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200',
+                  )}
+                >
+                  {tradeOverlay.isWatched && tradeOverlay.alertsEnabled ? (
+                    <>
+                      <Bell className="h-3 w-3" /> Watchlist Alerts ON
+                    </>
+                  ) : (
+                    <>
+                      <BellOff className="h-3 w-3" /> {tradeOverlay.isWatched ? 'Alerts Paused' : 'Watch & Alert'}
+                    </>
+                  )}
+                </button>
+              )}
+              {onMarkEntered && tradeOverlay.status === 'waiting_entry' && lastClose > 0 && (
+                <button
+                  type="button"
+                  onClick={() => onMarkEntered(lastClose)}
+                  title="Lock Entry Price now and auto-adjust/arm Stop Loss, Target 1 & Target 2"
+                  className="inline-flex items-center gap-1 rounded-lg border border-indigo-500/40 bg-indigo-500/10 px-2 py-1 text-[11px] font-bold text-indigo-600 hover:bg-indigo-500/20 dark:text-indigo-400 cursor-pointer"
+                >
+                  <CheckCircle2 className="h-3 w-3" /> Mark Entered
+                </button>
+              )}
+              {onResetPlan && tradeOverlay.status !== 'waiting_entry' && (
+                <button
+                  type="button"
+                  onClick={onResetPlan}
+                  title="Reset status back to Waiting for Entry Zone"
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-200/70 dark:border-slate-700 dark:text-slate-300 cursor-pointer"
+                >
+                  <RotateCcw className="h-3 w-3" /> Reset
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setEditingPlan((v) => !v)}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:border-sky-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 cursor-pointer"
+              >
+                <Pencil className="h-3 w-3" /> Alter Levels
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs tabular-nums">
+            <div className="rounded-lg bg-sky-500/10 border border-sky-500/25 px-2.5 py-1.5">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-sky-600 dark:text-sky-400">
+                Entry Zone
+              </div>
+              <div className="font-extrabold text-slate-900 dark:text-white">
+                {fmt(tradeOverlay.entryLow)} – {fmt(tradeOverlay.entryHigh)}
+              </div>
+            </div>
+            <div className="rounded-lg bg-red-500/10 border border-red-500/25 px-2.5 py-1.5">
+              <div className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-red-500">
+                <ShieldAlert className="h-3 w-3" />
+                {tradeOverlay.slTrailedToBreakeven ? 'Trailing SL (BE)' : 'Stop Loss'}
+              </div>
+              <div className="font-extrabold text-red-500">
+                {rs(tradeOverlay.stopLoss)}{' '}
+                <span className="text-[10px] font-semibold opacity-80">{pctFrom(refEntry, tradeOverlay.stopLoss)}</span>
+              </div>
+            </div>
+            <div className="rounded-lg bg-emerald-500/10 border border-emerald-500/25 px-2.5 py-1.5">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
+                Target 1 · Profit Exit
+              </div>
+              <div className="font-extrabold text-emerald-600 dark:text-emerald-400">
+                {rs(tradeOverlay.target1)}{' '}
+                <span className="text-[10px] font-semibold opacity-80">{pctFrom(refEntry, tradeOverlay.target1)}</span>
+              </div>
+            </div>
+            <div className="rounded-lg bg-emerald-500/15 border border-emerald-400/35 px-2.5 py-1.5">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-500">
+                Target 2 · Full Profit
+              </div>
+              <div className="font-extrabold text-emerald-500">
+                {rs(tradeOverlay.target2)}{' '}
+                <span className="text-[10px] font-semibold opacity-80">{pctFrom(refEntry, tradeOverlay.target2)}</span>
+              </div>
+            </div>
+          </div>
+
+          {editingPlan && (
+            <TradePlanEditor
+              symbol={tradeOverlay.symbol}
+              plan={tradeOverlay as Pick<TrackedTradePlan, 'side' | 'entryLow' | 'entryHigh' | 'stopLoss' | 'target1' | 'target2'>}
+              aiPlan={aiPlan}
+              action={action}
+              onClose={() => setEditingPlan(false)}
+            />
+          )}
+        </div>
+      )}
+
       {/* OHLCV Readout Bar */}
       {activeCandle && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
@@ -352,8 +624,8 @@ export function StockPriceChart({ history }: { history: StockHistory }) {
         </div>
       )}
 
-      {/* Main Candlestick + Volume Chart */}
-      <div ref={mainRef} className="w-full" style={{ height: 320 }} />
+      {/* Main Candlestick + Volume + Trade Levels Chart */}
+      <div ref={mainRef} className="w-full" style={{ height: 350 }} />
 
       {/* RSI Panel */}
       {showRsi && (

@@ -181,6 +181,16 @@ export interface ScenarioPathPoint {
   p90: number;
 }
 
+export interface TradePlan {
+  entryLow: number;
+  entryHigh: number;
+  stopLoss: number;
+  target1: number;
+  target2: number;
+  riskReward: number | null;
+  riskLevel: 'Low' | 'Medium' | 'High';
+}
+
 export interface Prediction {
   symbol: string;
   asOf: string;
@@ -203,15 +213,7 @@ export interface Prediction {
     trainedAt: string | null;
     samples: number | null;
   };
-  tradePlan: {
-    entryLow: number;
-    entryHigh: number;
-    stopLoss: number;
-    target1: number;
-    target2: number;
-    riskReward: number | null;
-    riskLevel: 'Low' | 'Medium' | 'High';
-  };
+  tradePlan: TradePlan;
   levels: { supports: number[]; resistances: number[] };
   scenarios: Scenario[];
   scenarioPaths: ScenarioPathPoint[];

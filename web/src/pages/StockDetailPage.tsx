@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
   ArrowDownRight,
@@ -10,10 +10,19 @@ import {
   Newspaper,
 } from 'lucide-react';
 import { useNews, usePrediction, useStock, useStockHistory } from '../api/hooks';
-import { StockPriceChart } from '../components/charts/StockPriceChart';
+import { StockPriceChart, type ChartTradeOverlay } from '../components/charts/StockPriceChart';
 import { PredictionPanel } from '../components/PredictionPanel';
 import { Card, ErrorCard, RangeBar, SentimentPill, Skeleton, WatchButton } from '../components/ui';
 import { changeColor, cn, compactNp, dateStr, fmt, pct, rs, signed, timeAgo } from '../lib/format';
+import { useWatchlist } from '../lib/storage';
+import {
+  markPlanEntered,
+  resetPlanToAi,
+  saveCustomPlan,
+  sideFromAction,
+  syncAiPlan,
+  useTradePlans,
+} from '../lib/tradePlans';
 
 const RANGES = [
   { label: '1M', days: 30 },
@@ -31,6 +40,89 @@ export function StockDetailPage() {
   const { data: history, isLoading: hLoading } = useStockHistory(sym, days);
   const { data: prediction, isLoading: pLoading, isError: pError, error: pErr, refetch: refetchPred } = usePrediction(sym);
   const { data: companyNews = [] } = useNews({ symbol: sym, limit: 10 });
+
+  const { has: isWatchedFn, add: addWatch } = useWatchlist();
+  const plans = useTradePlans();
+  const isWatched = isWatchedFn(sym);
+  const savedPlan = plans[sym];
+
+  // Auto-sync AI trade plan for watched stocks when prediction arrives
+  useEffect(() => {
+    if (isWatched && prediction?.tradePlan) {
+      syncAiPlan(sym, prediction.tradePlan, prediction.action, true);
+    }
+  }, [isWatched, sym, prediction]);
+
+  const tradeOverlay: ChartTradeOverlay | null = useMemo(() => {
+    if (savedPlan) {
+      return {
+        symbol: sym,
+        side: savedPlan.side,
+        entryLow: savedPlan.entryLow,
+        entryHigh: savedPlan.entryHigh,
+        stopLoss: savedPlan.stopLoss,
+        target1: savedPlan.target1,
+        target2: savedPlan.target2,
+        status: savedPlan.status,
+        entryFillPrice: savedPlan.entryFillPrice,
+        slTrailedToBreakeven: savedPlan.slTrailedToBreakeven,
+        isWatched,
+        alertsEnabled: savedPlan.alertsEnabled,
+        isCustom: savedPlan.isCustom,
+      };
+    }
+    if (prediction?.tradePlan) {
+      const tp = prediction.tradePlan;
+      return {
+        symbol: sym,
+        side: sideFromAction(prediction.action),
+        entryLow: tp.entryLow,
+        entryHigh: tp.entryHigh,
+        stopLoss: tp.stopLoss,
+        target1: tp.target1,
+        target2: tp.target2,
+        status: 'waiting_entry',
+        entryFillPrice: null,
+        slTrailedToBreakeven: false,
+        isWatched,
+        alertsEnabled: false,
+        isCustom: false,
+      };
+    }
+    return null;
+  }, [savedPlan, prediction, sym, isWatched]);
+
+  const handleToggleWatchAlert = () => {
+    if (!isWatched) {
+      addWatch(sym);
+      if (prediction?.tradePlan) syncAiPlan(sym, prediction.tradePlan, prediction.action, true);
+      if (typeof Notification !== 'undefined' && Notification.permission === 'default') {
+        Notification.requestPermission().catch(() => {});
+      }
+      return;
+    }
+    if (!savedPlan && prediction?.tradePlan) {
+      syncAiPlan(sym, prediction.tradePlan, prediction.action, true);
+    } else if (savedPlan) {
+      saveCustomPlan(sym, { alertsEnabled: !savedPlan.alertsEnabled });
+    }
+  };
+
+  const handleMarkEntered = (price: number) => {
+    if (!isWatched) addWatch(sym);
+    if (!savedPlan && prediction?.tradePlan) {
+      syncAiPlan(sym, prediction.tradePlan, prediction.action, true);
+    }
+    markPlanEntered(sym, price);
+  };
+
+  const handleResetPlan = () => {
+    if (prediction?.tradePlan) {
+      resetPlanToAi(sym, prediction.tradePlan, prediction.action);
+    } else if (savedPlan) {
+      saveCustomPlan(sym, { status: 'waiting_entry', entryFillPrice: null });
+    }
+  };
 
   if (dError) {
     return (
@@ -148,7 +240,15 @@ export function StockDetailPage() {
         {hLoading && !history ? (
           <Skeleton className="h-[460px] w-full" />
         ) : history ? (
-          <StockPriceChart history={history} />
+          <StockPriceChart
+            history={history}
+            tradeOverlay={tradeOverlay}
+            aiPlan={prediction?.tradePlan}
+            action={prediction?.action}
+            onToggleWatchAlert={handleToggleWatchAlert}
+            onMarkEntered={handleMarkEntered}
+            onResetPlan={handleResetPlan}
+          />
         ) : (
           <p className="py-10 text-center text-xs text-slate-400">Chart data unavailable</p>
         )}
