@@ -1,0 +1,10 @@
+# NEPSE AI — Changelog
+
+This file is automatically updated by the **NEPSE AI Self-Improvement Agent** whenever the model or application evolves.
+
+## v1.0.0 — 2026-12-01
+- Initial release of **NEPSE AI** (Backend Server, Web PWA, and Android APK).
+- Real-time NEPSE market overview, 52-week interactive charts (SMA20/50/200, Bollinger Bands, RSI, MACD), and stock-code search.
+- Explainable AI Buy/Sell engine combining technical rules, walk-forward Gradient Boosting ML model, fundamentals, and daily NEPSE news sentiment with full reasoning, trade plan, and 1W / 1M / 3M outcome probability fan chart.
+- Daily automated data refresh, news aggregation (Merolagani + ShareSansar), and ML retraining.
+- Weekly autonomous improvement agent configured to read user suggestions, run diagnostics, and upgrade the app.

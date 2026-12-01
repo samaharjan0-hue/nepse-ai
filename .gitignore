@@ -1,0 +1,22 @@
+# Python
+server/.venv/
+server/data/
+**/__pycache__/
+*.pyc
+.pytest_cache/
+
+# Node / Web
+web/node_modules/
+web/dist/
+
+# Android build artifacts (keep android project config, ignore huge build outputs)
+web/android/.gradle/
+web/android/app/build/
+web/android/build/
+web/android/local.properties
+dist/*.apk
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+*.log

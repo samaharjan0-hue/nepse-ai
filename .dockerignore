@@ -1,0 +1,9 @@
+server/.venv
+server/data
+server/tests
+web/node_modules
+web/dist
+web/android
+dist
+.git
+**/__pycache__
