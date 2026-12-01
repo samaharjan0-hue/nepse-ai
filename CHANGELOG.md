@@ -2,6 +2,10 @@
 
 This file is automatically updated by the **NEPSE AI Self-Improvement Agent** whenever the model or application evolves.
 
+## v1.0.1 — 2026-12-01
+- Fixed Merolagani live table column mapping (`High`, `Low`, `Open`) so **Open**, **Day High**, and **Day Low** match official NEPSE trading figures across all stocks.
+- Added safety invariant guard and regression unit test to prevent High/Low inversions.
+
 ## v1.0.0 — 2026-12-01
 - Initial release of **NEPSE AI** (Backend Server, Web PWA, and Android APK).
 - Real-time NEPSE market overview, 52-week interactive charts (SMA20/50/200, Bollinger Bands, RSI, MACD), and stock-code search.

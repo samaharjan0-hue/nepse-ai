@@ -110,10 +110,9 @@ async def ml_companies() -> list[dict]:
     return out
 
 
-async def ml_live_market() -> list[dict]:
-    """Parse the live trading table (symbol, name, LTP, %chg, open, high, low, qty)."""
-    r = await _get(f"{ML}/LatestMarket.aspx")
-    soup = BeautifulSoup(r.text, "html.parser")
+def parse_ml_live_market(html_text: str) -> list[dict]:
+    """Parse Merolagani LatestMarket.aspx HTML into quote rows."""
+    soup = BeautifulSoup(html_text, "html.parser")
     table = soup.find("table", attrs={"data-live": "live-trading"})
     rows: list[dict] = []
     if not table:
@@ -126,17 +125,25 @@ async def ml_live_market() -> list[dict]:
         sym = (a.get_text(strip=True) if a else tds[0].get_text(strip=True)).upper()
         title = a.get("title", "") if a else ""
         m = re.match(r"^\s*\S+\s*\((.*)\)\s*$", title)
+        # Note: Merolagani's LatestMarket.aspx <tbody> columns are:
+        # [0] Symbol, [1] LTP, [2] %Chg, [3] High, [4] Low, [5] Open, [6] Qty
         rows.append({
             "symbol": sym,
             "name": html.unescape(m.group(1)) if m else sym,
             "ltp": num(tds[1].get_text()),
             "changePct": num(tds[2].get_text()),
-            "open": num(tds[3].get_text()),
-            "high": num(tds[4].get_text()),
-            "low": num(tds[5].get_text()),
+            "high": num(tds[3].get_text()),
+            "low": num(tds[4].get_text()),
+            "open": num(tds[5].get_text()),
             "volume": num(tds[6].get_text()),
         })
     return rows
+
+
+async def ml_live_market() -> list[dict]:
+    """Parse the live trading table (symbol, name, LTP, %chg, open, high, low, qty)."""
+    r = await _get(f"{ML}/LatestMarket.aspx")
+    return parse_ml_live_market(r.text)
 
 
 async def ml_history(symbol: str, calendar_days: int | None = None) -> list[dict]:

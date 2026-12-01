@@ -164,6 +164,12 @@ class MarketStore:
                     elif self.companies[sym].get("name") == sym and name != sym:
                         self.companies[sym]["name"] = name
 
+                    day_open = lv.get("open") or ss.get("open")
+                    day_high = lv.get("high") or ss.get("high")
+                    day_low = lv.get("low") or ss.get("low")
+                    if day_high is not None and day_low is not None and day_high < day_low:
+                        day_high, day_low = day_low, day_high
+
                     prev_q = self.quotes.get(sym, {})
                     quotes[sym] = {
                         "symbol": sym,
@@ -172,9 +178,9 @@ class MarketStore:
                         "ltp": round(ltp, 2),
                         "change": round(chg, 2),
                         "changePct": round(float(chg_pct), 2),
-                        "open": lv.get("open") or ss.get("open"),
-                        "high": lv.get("high") or ss.get("high"),
-                        "low": lv.get("low") or ss.get("low"),
+                        "open": day_open,
+                        "high": day_high,
+                        "low": day_low,
                         "prevClose": round(float(prev_close), 2) if prev_close else None,
                         "volume": int(vol),
                         "turnover": round(float(turnover), 2) if turnover is not None else None,

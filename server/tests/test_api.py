@@ -85,3 +85,23 @@ def test_ml_training_and_inference(tmp_path, monkeypatch):
     probs = bundle.predict_proba_row(feats.iloc[-1])
     assert probs is not None
     assert 0.0 <= probs[0] <= 1.0 and 0.0 <= probs[1] <= 1.0
+
+
+def test_merolagani_live_table_ohlc_column_order():
+    from app import sources
+
+    sample_html = """
+    <table data-live="live-trading"><tbody>
+      <tr>
+        <td><a href="/CompanyDetail.aspx?symbol=GHL" title="GHL (Ghalemdi Hydro Limited)">GHL</a></td>
+        <td>315.30</td><td>0.57</td><td>317.00</td><td>311.60</td><td>313.50</td><td>313,093</td><td></td><td></td>
+      </tr>
+    </tbody></table>
+    """
+    rows = sources.parse_ml_live_market(sample_html)
+    assert len(rows) == 1
+    assert rows[0]["symbol"] == "GHL"
+    assert rows[0]["open"] == 313.50
+    assert rows[0]["high"] == 317.00
+    assert rows[0]["low"] == 311.60
+    assert rows[0]["high"] >= rows[0]["ltp"] >= rows[0]["low"]
